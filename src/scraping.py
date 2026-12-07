@@ -1,3 +1,4 @@
+import os
 import re
 import time
 import urllib.parse
@@ -53,7 +54,12 @@ def get_student_profile_for_playwright(url, switch=False) -> dict:
         dict: キャラクターのプロフィール情報
     """
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        # 環境変数 PLAYWRIGHT_PROXY があれば、そのプロキシ経由で接続する
+        proxy_server = os.environ.get("PLAYWRIGHT_PROXY")
+        if proxy_server:
+            browser = p.chromium.launch(proxy={"server": proxy_server})
+        else:
+            browser = p.chromium.launch()
         page = browser.new_page()
 
         page.goto(url)
@@ -228,16 +234,24 @@ df_student_profile = pd.DataFrame()
 # 切り替え生徒用スイッチ
 SWITCH_STUDENT = False
 for student in tqdm(student_list):
-    try:
-        df_student_profile = pd.concat(
-            [df_student_profile, get_student_profile(student, SWITCH_STUDENT)], axis=0
-        )
-        # 切り替え生徒の場合切り替える
-        if student in SWITCH_STUDENTS:
-            SWITCH_STUDENT = not SWITCH_STUDENT
-        time.sleep(1)
-    except Exception as e:
-        raise RuntimeError(f"Error from {student}: {e}") from e
+    # Wiki側の一時的な応答不良（ブロックページ等）で全行程が止まらないよう、
+    # 1人あたり最大5回まで間隔を空けて再試行する
+    df_one = None
+    last_error = None
+    for attempt in range(5):
+        try:
+            df_one = get_student_profile(student, SWITCH_STUDENT)
+            break
+        except Exception as e:
+            last_error = e
+            time.sleep(10 * (attempt + 1))
+    if df_one is None:
+        raise RuntimeError(f"Error from {student}: {last_error}") from last_error
+    df_student_profile = pd.concat([df_student_profile, df_one], axis=0)
+    # 切り替え生徒の場合切り替える
+    if student in SWITCH_STUDENTS:
+        SWITCH_STUDENT = not SWITCH_STUDENT
+    time.sleep(1)
 df_student_profile.to_csv(
     "public/students_profile_raw.csv", index=False, encoding="utf-8"
 )
