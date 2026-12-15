@@ -1,12 +1,13 @@
 import os
 import re
 import time
+import unicodedata
 import urllib.parse
 from io import StringIO
 
 import pandas as pd
 import requests
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 from playwright.sync_api import sync_playwright
 from tqdm import tqdm
 
@@ -44,14 +45,46 @@ def get_student_appearance() -> pd.DataFrame:
     return df
 
 
-def get_student_profile_for_playwright(url, switch=False) -> dict:
+PROFILE_FIELDS = ("名前", "学園", "部活", "年齢", "誕生日", "身長")
+
+
+def parse_profile_table(table: Tag | None, name: str) -> dict[str, str]:
+    """プロフィール表の行番号ではなく、その行の見出しから値を読む。"""
+    if table is None:
+        raise ValueError(f"プロフィール表が見つかりません: {name}")
+
+    profile = dict.fromkeys(PROFILE_FIELDS, "")
+    labels = set()
+    rows = table.select(":scope > tr, :scope > tbody > tr, :scope > thead > tr")
+    for row in rows:
+        cells = row.find_all(["th", "td"], recursive=False)
+        for index, label in enumerate(cells):
+            key = re.sub(r"\s+", "", label.get_text()).rstrip(":：")
+            if key not in profile or not (label.name == "th" or index == 0):
+                continue
+
+            labels.add(key)
+            if index + 1 < len(cells) and cells[index + 1].name == "td":
+                # 名前の行には画像セルもあるため、見出し直後の値だけを読む。
+                if not profile[key]:
+                    profile[key] = cells[index + 1].get_text().strip()
+
+    if "名前" not in labels and len(labels) < 2:
+        raise ValueError(f"プロフィール表に項目が見つかりません: {name}")
+
+    profile["名前"] = profile["名前"] or name
+    return profile
+
+
+def get_student_profile_for_playwright(url, switch=False) -> tuple[dict[str, str], str]:
     """キャラクターのプロフィール情報を取得する関数
 
     Args:
         url (str): キャラクターページのURL
+        switch (bool): 切替後のパネルを読むか
 
     Returns:
-        dict: キャラクターのプロフィール情報
+        tuple: プロフィールの辞書とステータス表のHTML
     """
     with sync_playwright() as p:
         # 環境変数 PLAYWRIGHT_PROXY があれば、そのプロキシ経由で接続する
@@ -60,66 +93,29 @@ def get_student_profile_for_playwright(url, switch=False) -> dict:
             browser = p.chromium.launch(proxy={"server": proxy_server})
         else:
             browser = p.chromium.launch()
-        page = browser.new_page()
+        try:
+            page = browser.new_page()
+            page.goto(url)
 
-        page.goto(url)
-
-        # 指定要素は切り替えの有無で変える
-        if switch:
-            profile = {
-                "名前": page.locator(
-                    "#content_1_0+p+div>div:nth-child(3) table > tbody > tr:nth-child(2) > td:nth-child(3)"
-                ).text_content(),
-                "学園": page.locator(
-                    "#content_1_0+p+div >div:nth-child(3) table > tbody > tr:nth-child(12) > td:nth-child(2)"
-                ).text_content(),
-                "部活": page.locator(
-                    "#content_1_0+p+div >div:nth-child(3) table > tbody > tr:nth-child(13) > td:nth-child(2)"
-                ).text_content(),
-                "年齢": page.locator(
-                    "#content_1_0+p+div >div:nth-child(3) table > tbody > tr:nth-child(14) > td:nth-child(2)"
-                ).text_content(),
-                "誕生日": page.locator(
-                    "#content_1_0+p+div >div:nth-child(3) table > tbody > tr:nth-child(15) > td:nth-child(2)"
-                ).text_content(),
-                "身長": page.locator(
-                    "#content_1_0+p+div >div:nth-child(3) table > tbody > tr:nth-child(16) > td:nth-child(2)"
-                ).text_content(),
-            }
-            table = page.locator(
-                "#content_1_0+p+div>div:nth-child(3)>div:nth-child(3)"
-            ).inner_html()
-        else:
-            profile = {
-                "名前": page.locator(
-                    "#content_1_0+p+div>div:nth-child(2) table > tbody > tr:nth-child(2) > td:nth-child(3)"
-                ).text_content(),
-                "学園": page.locator(
-                    "#content_1_0+p+div >div:nth-child(2) table > tbody > tr:nth-child(12) > td:nth-child(2)"
-                ).text_content(),
-                "部活": page.locator(
-                    "#content_1_0+p+div >div:nth-child(2) table > tbody > tr:nth-child(13) > td:nth-child(2)"
-                ).text_content(),
-                "年齢": page.locator(
-                    "#content_1_0+p+div >div:nth-child(2) table > tbody > tr:nth-child(14) > td:nth-child(2)"
-                ).text_content(),
-                "誕生日": page.locator(
-                    "#content_1_0+p+div >div:nth-child(2) table > tbody > tr:nth-child(15) > td:nth-child(2)"
-                ).text_content(),
-                "身長": page.locator(
-                    "#content_1_0+p+div >div:nth-child(2) table > tbody > tr:nth-child(16) > td:nth-child(2)"
-                ).text_content(),
-            }
-            table = page.locator(
-                "#content_1_0+p+div>div:nth-child(2)>div:nth-child(2)"
-            ).inner_html()
-        browser.close()
+            # 切替パネルとステータス表の位置は従来どおり。
+            panel_index, stats_index = (3, 3) if switch else (2, 2)
+            panel = page.locator(f"#content_1_0+p+div>div:nth-child({panel_index})")
+            profile_html = panel.locator("table").first.inner_html()
+            profile_table = BeautifulSoup(
+                f"<table>{profile_html}</table>", "html.parser"
+            ).table
+            name = urllib.parse.unquote(urllib.parse.urlsplit(url).query)
+            profile = parse_profile_table(profile_table, name)
+            table = panel.locator(f":scope > div:nth-child({stats_index})").inner_html()
+        finally:
+            browser.close()
 
         return profile, table
 
 
 def convert_grade(grade: str, age: str) -> str:
-    num_match = re.search(r"(\d+)", grade)
+    grade = unicodedata.normalize("NFKC", grade)
+    num_match = re.search(r"(?<!\d)([1-3])\s*年(?:生)?(?!\d)", grade)
 
     if num_match:
         return f"{num_match.group(1)}年"
@@ -152,26 +148,8 @@ def get_student_profile(name: str, switch=False) -> pd.DataFrame:
     if param_parsed in SWITCH_STUDENTS:
         profile, table = get_student_profile_for_playwright(url, switch)
     else:
-        profile = {
-            "名前": soup.select_one(
-                "#content_1_0+div>table > tbody > tr:nth-child(2) > td:nth-child(3)"
-            ).text.strip(),
-            "学園": soup.select_one(
-                "#content_1_0+div>table > tbody > tr:nth-child(12) > td"
-            ).text.strip(),
-            "部活": soup.select_one(
-                "#content_1_0+div>table > tbody > tr:nth-child(13) > td"
-            ).text.strip(),
-            "年齢": soup.select_one(
-                "#content_1_0+div>table > tbody > tr:nth-child(14) > td"
-            ).text.strip(),
-            "誕生日": soup.select_one(
-                "#content_1_0+div>table > tbody > tr:nth-child(15) > td"
-            ).text.strip(),
-            "身長": soup.select_one(
-                "#content_1_0+div>table > tbody > tr:nth-child(16) > td"
-            ).text.strip(),
-        }
+        profile_table = soup.select_one("#content_1_0+div>table")
+        profile = parse_profile_table(profile_table, param_parsed)
         table = soup.select_one("#content_1_0+div+div>table")
     df_profile = pd.DataFrame(data=[profile], columns=profile.keys())
 
