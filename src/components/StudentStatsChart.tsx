@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   BarChart,
   Bar,
@@ -135,28 +135,31 @@ export function StudentStatsChart({ students }: Props) {
   );
 
   // コンポーネントの初期化時にURLパラメータを設定（初回のみ）
+  // 状態の初期化はレンダー中に行う（React 公式の「前回レンダーとの比較で
+  // 状態を調整する」パターン）。URL の書き換えだけは外部同期として
+  // effect に残す。eslint-plugin-react-hooks v7 の
+  // set-state-in-effect ルールへの対応。
   const [isChartInitialized, setIsChartInitialized] = useState(false);
+  const urlSyncDoneRef = useRef(false);
 
+  if (students.length > 0 && !isChartInitialized) {
+    const initialColumn = getInitialColumn();
+    const initialDuplicates = getInitialCountDuplicates();
+    setSelectedColumn(initialColumn);
+    setChartOptions((prev) => ({
+      ...prev,
+      countDuplicates: initialDuplicates,
+    }));
+    setIsChartInitialized(true);
+  }
+
+  // 初回のみURL更新（初期化で決まった値をURLへ反映する）
   useEffect(() => {
-    if (students.length > 0 && !isChartInitialized) {
-      const initialColumn = getInitialColumn();
-      const initialDuplicates = getInitialCountDuplicates();
-      setSelectedColumn(initialColumn);
-      setChartOptions((prev) => ({
-        ...prev,
-        countDuplicates: initialDuplicates,
-      }));
-      // 初回のみURL更新
-      updateUrlParams(initialColumn, initialDuplicates);
-      setIsChartInitialized(true);
+    if (isChartInitialized && !urlSyncDoneRef.current) {
+      urlSyncDoneRef.current = true;
+      updateUrlParams(selectedColumn, chartOptions.countDuplicates);
     }
-  }, [
-    students,
-    getInitialColumn,
-    getInitialCountDuplicates,
-    updateUrlParams,
-    isChartInitialized,
-  ]);
+  }, [isChartInitialized, selectedColumn, chartOptions, updateUrlParams]);
 
   // データが空の場合の処理を追加
   if (!students || students.length === 0) {
