@@ -38,7 +38,7 @@ pywin32==308
 pyzmq==26.2.0
 requests==2.34.2
 six==1.17.0
-soupsieve==2.6
+soupsieve==4.0
 stack-data==0.6.3
 tornado==6.6.2
 tqdm==4.70.1
