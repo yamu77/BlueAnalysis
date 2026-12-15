@@ -1,0 +1,48 @@
+# 依存パッケージの更新を Dependabot が週次で PR 化する設定。
+# セキュリティ修正については、この設定とは別に、リポジトリ設定
+# （Settings → Code security）の「Dependabot alerts」と
+# 「Dependabot security updates」を有効にすると、スケジュールと
+# 無関係に修正 PR が即時で立つようになる。
+version: 2
+updates:
+  # フロントエンド（Vite + React）
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Tokyo"
+    open-pull-requests-limit: 5
+    groups:
+      # minor / patch は週1本の PR にまとめる。major は個別 PR のまま
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # スクレイピング（Python）
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Tokyo"
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # pandas 3系は文字列 dtype の挙動が変わり、scraping.py の
+      # 名前正規化（スペース除去）が静かに素通りして壊れるため、
+      # major 更新は自動提案の対象外にする
+      - dependency-name: "pandas"
+        update-types:
+          - "version-update:semver-major"
