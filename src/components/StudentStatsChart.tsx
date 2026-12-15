@@ -423,7 +423,7 @@ export function StudentStatsChart({ students }: Props) {
             <XAxis
               dataKey="name"
               interval={0}
-              textAnchor="left"
+              textAnchor="start"
               height={120}
               angle={90}
               tick={{ fill: theme.palette.text.primary }} // テーマに応じたテキスト色
