@@ -22,6 +22,22 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      # 以下3件は、土台側の移行が前提になるため major 更新を
+      # 自動提案の対象外にする。移行に着手する時にこの ignore を外す
+      # @eslint/js は eslint 本体を含む 10 系への移行が前提
+      - dependency-name: "@eslint/js"
+        update-types:
+          - "version-update:semver-major"
+      # typescript は typescript-eslint が 7 系へ対応するまで
+      - dependency-name: "typescript"
+        update-types:
+          - "version-update:semver-major"
+      # @mui/icons-material は @mui/material 本体を含む MUI の
+      # メジャー移行が前提（material-react-table 等の peer 解決も必要）
+      - dependency-name: "@mui/icons-material"
+        update-types:
+          - "version-update:semver-major"
 
   # スクレイピング（Python）
   - package-ecosystem: "pip"
