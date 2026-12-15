@@ -1,7 +1,7 @@
 asttokens==3.0.2
 beautifulsoup4==4.15.0
 black==24.10.0
-certifi==2024.8.30
+certifi==2026.10.18
 charset-normalizer==3.5.3
 click==8.5.1
 colorama==0.4.6
