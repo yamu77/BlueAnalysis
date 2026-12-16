@@ -95,7 +95,7 @@ def get_student_profile_for_playwright(url, switch=False) -> tuple[dict[str, str
             browser = p.chromium.launch()
         try:
             page = browser.new_page()
-            page.goto(url)
+            page.goto(url, timeout=120000)
 
             # 切替パネルとステータス表の位置は従来どおり。
             panel_index, stats_index = (3, 3) if switch else (2, 2)
