@@ -33,7 +33,7 @@ pure_eval==0.2.4
 pyee==16.1.0
 Pygments==2.21.0
 python-dateutil==4.0.0
-pytz==2024.2
+pytz==2026.6
 pywin32==312
 pyzmq==27.3.0
 requests==2.34.2
