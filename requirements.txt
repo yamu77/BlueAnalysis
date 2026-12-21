@@ -35,7 +35,7 @@ Pygments==2.21.0
 python-dateutil==4.0.0
 pytz==2024.2
 pywin32==312
-pyzmq==26.2.0
+pyzmq==27.3.0
 requests==2.34.2
 six==1.17.0
 soupsieve==4.1.4
