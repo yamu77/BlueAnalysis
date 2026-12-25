@@ -1,14 +1,18 @@
 import { useEffect, useState, useMemo, useCallback } from "react";
 import {
-  useReactTable,
-  getCoreRowModel,
-  getSortedRowModel,
-  getFilteredRowModel,
+  useTable,
+  tableFeatures,
+  createSortedRowModel,
+  createFilteredRowModel,
+  rowSortingFeature,
+  columnFilteringFeature,
+  columnVisibilityFeature,
+  sortFns,
+  filterFns,
   createColumnHelper,
   flexRender,
   SortingState,
   ColumnFiltersState,
-  VisibilityState,
 } from "@tanstack/react-table";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -36,6 +40,19 @@ import { StudentStatsChart } from "./StudentStatsChart";
 import "./StudentTable.css";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import type { Student } from "../types/Student";
+
+const features = tableFeatures({
+  rowSortingFeature,
+  columnFilteringFeature,
+  columnVisibilityFeature,
+  sortedRowModel: createSortedRowModel(),
+  filteredRowModel: createFilteredRowModel(),
+  sortFns,
+  filterFns,
+});
+
+const columnHelper = createColumnHelper<typeof features, Student>();
+type VisibilityState = Record<string, boolean>;
 
 interface DateRange {
   startYear: string;
@@ -98,10 +115,44 @@ export function StudentTable() {
   const [students, setStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [sorting, setSorting] = useState<SortingState>([]);
-  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
-  const [columnVisibility, setColumnVisibility] =
-    useState<VisibilityState>(visibilityInit);
+  const [sorting, setSorting] = useState<SortingState>(() =>
+    (searchParams.get("sort") || "").split(",").filter(Boolean).map((sort) => ({
+      id: sort.slice(1),
+      desc: sort.startsWith("-"),
+    }))
+  );
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>(() => {
+    const filters = searchParams.get("filters");
+    if (!filters) return [];
+    try {
+      return Object.entries(JSON.parse(filters)).map(([id, value]) => ({
+        id,
+        value,
+      }));
+    } catch (error) {
+      console.error("フィルターパラメータの解析エラー:", error);
+      return [];
+    }
+  });
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(() => {
+    const visible = searchParams.get("view_columns")?.split(",");
+    if (!visible) return visibilityInit;
+    return Object.fromEntries(
+      Object.keys(visibilityInit).map((key) => [key, visible.includes(key)])
+    );
+  });
+
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isTablet = useMediaQuery(theme.breakpoints.down("md"));
+
+  // 初回はURLの設定を優先し、画面幅の区分が変わった時にだけ初期値へ戻す。
+  const viewport = isMobile ? "mobile" : isTablet ? "tablet" : "desktop";
+  const [previousViewport, setPreviousViewport] = useState(viewport);
+  if (viewport !== previousViewport) {
+    setPreviousViewport(viewport);
+    if (viewport !== "desktop") setColumnVisibility(visibilityInit);
+  }
 
   // URLパラメータを更新する関数（一方向のみ）
   const updateUrlParams = useCallback(
@@ -178,8 +229,6 @@ export function StudentTable() {
     [setSearchParams]
   );
 
-  const columnHelper = createColumnHelper<Student>();
-
   // カラムごとのユニークな値を取得する関数
   const getUniqueValues = (data: Student[], key: keyof Student) => {
     const values = new Set(data.map((item) => String(item[key])));
@@ -187,7 +236,7 @@ export function StudentTable() {
   };
 
   const columns = useMemo(
-    () => [
+    () => columnHelper.columns([
       columnHelper.accessor("レア", {
         header: "レア度",
         filterFn: multiSelectFilterFn,
@@ -441,11 +490,12 @@ export function StudentTable() {
 
         filterFn: multiSelectFilterFn,
       }),
-    ],
-    [columnHelper]
+    ]),
+    []
   );
 
-  const table = useReactTable({
+  const table = useTable({
+    features,
     data: students,
     columns,
     state: {
@@ -456,9 +506,6 @@ export function StudentTable() {
     onSortingChange: setSorting,
     onColumnFiltersChange: setColumnFilters,
     onColumnVisibilityChange: setColumnVisibility,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
   });
 
   // データ加工用の関数
@@ -466,84 +513,10 @@ export function StudentTable() {
     return data;
   };
 
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
-  const isTablet = useMediaQuery(theme.breakpoints.down("md"));
-
-  // レスポンシブ対応の表示カラム設定
-  useEffect(() => {
-    if (isMobile || isTablet) {
-      setColumnVisibility(visibilityInit);
-    }
-  }, [isMobile, isTablet]);
-
-  // URLパラメータから初期状態を設定（初回のみ）
-  const [isInitialized, setIsInitialized] = useState(false);
-
   // フィルター、表示カラム、またはソートが変更された時にURL更新
   useEffect(() => {
-    if (isInitialized) {
-      updateUrlParams(columnVisibility, columnFilters, sorting);
-    }
-  }, [
-    columnVisibility,
-    columnFilters,
-    sorting,
-    isInitialized,
-    updateUrlParams,
-  ]);
-
-  useEffect(() => {
-    if (!isInitialized) {
-      // 表示カラムの初期化
-      const viewColumnsParam = searchParams.get("view_columns");
-      let initialVisibility = visibilityInit;
-      if (viewColumnsParam) {
-        const visibleColumns = viewColumnsParam.split(",");
-        initialVisibility = { ...visibilityInit };
-        for (const key in visibilityInit) {
-          if (Object.prototype.hasOwnProperty.call(visibilityInit, key)) {
-            (initialVisibility as Record<string, boolean>)[key] =
-              visibleColumns.includes(key);
-          }
-        }
-      }
-      setColumnVisibility(initialVisibility);
-
-      // フィルターの初期化
-      const filtersParam = searchParams.get("filters");
-      let initialFilters: ColumnFiltersState = [];
-      if (filtersParam) {
-        try {
-          const filterObj = JSON.parse(filtersParam);
-          initialFilters = Object.entries(filterObj).map(([id, value]) => ({
-            id,
-            value,
-          }));
-        } catch (error) {
-          console.error("フィルターパラメータの解析エラー:", error);
-        }
-      }
-      setColumnFilters(initialFilters);
-
-      // ソートの初期化
-      const sortParam = searchParams.get("sort");
-      let initialSorting: SortingState = [];
-      if (sortParam) {
-        try {
-          initialSorting = sortParam.split(",").map((sortStr) => {
-            const isDesc = sortStr.startsWith("-");
-            const columnId = sortStr.substring(1); // +または-を除去
-            return { id: columnId, desc: isDesc };
-          });
-        } catch (error) {
-          console.error("ソートパラメータの解析エラー:", error);
-        }
-      }
-      setSorting(initialSorting);
-      setIsInitialized(true);
-    }
-  }, [isInitialized, searchParams]);
+    updateUrlParams(columnVisibility, columnFilters, sorting);
+  }, [columnVisibility, columnFilters, sorting, updateUrlParams]);
 
   useEffect(() => {
     fetch("/students.json")
