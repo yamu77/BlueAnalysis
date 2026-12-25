@@ -174,7 +174,7 @@ export function StudentStatsChart({ students }: Props) {
           justifyContent: "center",
         }}
       >
-        <Typography variant="h6" color="text.secondary">
+        <Typography variant="h6" sx={{ color: "text.secondary" }}>
           該当するデータがありません
         </Typography>
       </Paper>
